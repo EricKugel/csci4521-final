@@ -1,24 +1,47 @@
+import shutil
+import tqdm
 from pathlib import Path
 import kagglehub
 
 import pandas as pd
+import numpy as np
 import torch
 from torchcodec.decoders import decode_png
 from torchvision.transforms import v2
 
 from helpers import show_image_from_tensor
 
-# Increment version after modifying this code so the data gets reprocessed
+# Increment version number after modifying this code so the data gets reprocessed
 VERSION = 1
+
 RAW_DATA_FOLDER = Path("./raw_data")
 PROCESSED_DATA_FOLDER = Path("./processed_data")
+# Order taken from the paper
 CLASSES = ("No Finding", "Atelectasis", "Cardiomegaly", "Effusion", "Infiltration", "Mass", "Nodule", "Pneumonia", "Pneumothorax", "Consolidation", "Edema", "Emphysema", "Fibrosis", "Pleural_Thickening", "Hernia")
 N_CLASSES = len(CLASSES)
 CLASSES_TO_LABEL = dict(zip(CLASSES, range(N_CLASSES)))
 
-grayscaler = v2.Grayscale()
-resizer = v2.Resize((256, 256))
+with open(Path.joinpath(RAW_DATA_FOLDER, "train_val_list.txt"), "r") as file:
+    TRAIN_VAL_IMAGES = set(file.read().strip().split())
+with open(Path.joinpath(RAW_DATA_FOLDER, "test_list.txt"), "r") as file:
+    TEST_IMAGES = set(file.read().strip().split())
+N_TRAIN_VAL = len(TRAIN_VAL_IMAGES)
+N_TEST = len(TEST_IMAGES)
 
+RESIZED_IMAGE_SIZE = 256 # Assumes we always want square images
+
+grayscaler = v2.Grayscale()
+resizer = v2.Resize((RESIZED_IMAGE_SIZE, RESIZED_IMAGE_SIZE))
+half_precision = lambda x: x.to(torch.float16)
+scale_between_0_and_1 = lambda x: x / 255.0
+# NOTE: No grayscaler since decode_png is currently reading in gray mode
+# Processed from left to right
+preprocessing_layers = [resizer, half_precision, scale_between_0_and_1]
+
+"""
+Downloads the raw data from Kaggle, if it is not already downloaded. Requires a
+Kaggle API token (visit https://www.kaggle.com/settings/api).
+"""
 def verify_raw_data_downloaded():
     if Path.is_dir(RAW_DATA_FOLDER):
         return # Data is already downloaded
@@ -26,38 +49,129 @@ def verify_raw_data_downloaded():
     kagglehub.login()
     kagglehub.dataset_download("nih-chest-xrays/data", output_dir=RAW_DATA_FOLDER)
 
+"""
+Preprocesses the raw data in raw_data, stores the results in processed_data.
+
+First checks if the data has already been processed. This is the case when the processed_data
+folder exists, and its version number in processed_data/version.txt matches the version number
+at the top of this file. If the version number in processed_data/version.txt matches, it is
+guaranteed that this function made it through all data and successfully processed it all. Otherwise,
+any half-complete or out-of-date data is deleted.
+
+All samples are read in from the main csv file and split into test and train/val based on the provided
+text files from the raw data (I assume ensures the same patient doesn't appear in both test and train/val,
+for example.) 
+
+Image pipeline:
+ - image filename is found from the csv file (but this doesn't say which folder it's in)
+ - try the current folder, if it's not in there, assume this folder is exhausted, try the next folder.
+   this assumption seems to be okay since all images in train_val_list.txt and test_list.txt are found
+ - read the png image in gray color mode (returns a tensor of size (1, 1024, 1024) of type uint8)
+ - resize the image (returns a tensor of size (1, 256, 256) of type uint8)
+ - change type to float16 (returns a tensor of size (1, 256, 256) of type float16, values between 0.0-255.0)
+ - scale between 0 and 1 (returns a tensor of size (1, 256, 256) of type float16, values between 0.0-1.0)
+
+Labels: Converts the list of present diseases to a tensor of size (15) of type float16, where there is a 1 
+at position i if disease CLASSES[i] is present. This means there may be more than one 1 in this vector (multi-target!).
+I also decided that "No Finding" should have its own class instead of simply being an absence of other classes,
+so if a scan has no findings, its label is (1.0, 0.0, 0.0, ...).
+
+Stores the results as memory mapped npy files. I think they should be fairly efficient to use once we create a Dataset and Dataloader.
+
+This takes about 15 minutes to complete on my computer, and with version 1 processing the result is ~15 gb.
+"""
 def preprocess_data():
     # Check if this is necessary:
     if Path.is_dir(PROCESSED_DATA_FOLDER):
-        with open(Path.joinpath(PROCESSED_DATA_FOLDER, "version.txt"), "r") as file:
-            if int(file.read()) == VERSION:
-                return # Data is processed and up-to-date
+        if Path.exists(Path.joinpath(PROCESSED_DATA_FOLDER, "version.txt")):
+            with open(Path.joinpath(PROCESSED_DATA_FOLDER, "version.txt"), "r") as file:
+                if int(file.read()) == VERSION:
+                    return # Data is processed and up-to-date
+        shutil.rmtree(PROCESSED_DATA_FOLDER)
+    PROCESSED_DATA_FOLDER.mkdir()
 
     print("Processing data")
     df = pd.read_csv(Path.joinpath(RAW_DATA_FOLDER, "Data_Entry_2017.csv"))
 
+    # Create memmapped data files
+    train_val_features = np.lib.format.open_memmap(
+        Path.joinpath(PROCESSED_DATA_FOLDER, "train_val_features.npy"),
+        mode = "w+",
+        dtype = "float16",
+        shape = (N_TRAIN_VAL, RESIZED_IMAGE_SIZE, RESIZED_IMAGE_SIZE),
+    )
+
+    train_val_targets = np.lib.format.open_memmap(
+        Path.joinpath(PROCESSED_DATA_FOLDER, "train_val_targets.npy"),
+        mode = "w+",
+        dtype = "float16",
+        shape = (N_TRAIN_VAL, N_CLASSES)
+    )
+
+    test_features = np.lib.format.open_memmap(
+        Path.joinpath(PROCESSED_DATA_FOLDER, "test_features.npy"),
+        mode = "w+",
+        dtype = "float16",
+        shape = (N_TEST, RESIZED_IMAGE_SIZE, RESIZED_IMAGE_SIZE)
+    )
+
+    test_targets = np.lib.format.open_memmap(
+        Path.joinpath(PROCESSED_DATA_FOLDER, "test_targets.npy"),
+        mode = "w+",
+        dtype = "float16",
+        shape = (N_TEST, N_CLASSES)
+    )
+
+    train_val_i = 0
+    test_i = 0
+    
     # Read in each patient
     current_folder_number = 1 # NOTE: This is assuming images_002 has patient ids strictly greater than images_001, for example
-    for _, image_name, labels in df[["Image Index", "Finding Labels"]].itertuples():
+    for image_name, labels_string, *auxiliary  in tqdm.tqdm(df.itertuples(index=False), total=N_TRAIN_VAL + N_TEST):
         # Find their image
         if not Path.is_file(Path.joinpath(RAW_DATA_FOLDER, f"images_{str(current_folder_number).zfill(3)}", "images", image_name)):
-            print(f"Processed images_{str(current_folder_number).zfill(3)}")
+            train_val_features.flush() # Unsure if this actually does anything. May be unnecessary
+            train_val_targets.flush()
+            test_features.flush()
+            test_targets.flush()
             current_folder_number += 1
-        image = decode_png(Path.joinpath(RAW_DATA_FOLDER, f"images_{str(current_folder_number).zfill(3)}", "images", image_name))
+        # NOTE: Specifying mode="GRAY" instead of "RGB" is a 2x speedup but I'm not entirely clear what it does. Maybe we should make sure it is okay to use
+        image = decode_png(Path.joinpath(RAW_DATA_FOLDER, f"images_{str(current_folder_number).zfill(3)}", "images", image_name), mode="GRAY")
         
         # Process image
-        image = resizer(grayscaler(image))
+        for layer in preprocessing_layers:
+            image = layer(image)
 
         # One (actually many) hot-encode label
-        label = torch.zeros(N_CLASSES)
-        for present_disease in labels.split("|"):
-            if present_disease in CLASSES_TO_LABEL:
-                label[CLASSES_TO_LABEL[present_disease]] = 1.0
+        label = half_precision(torch.zeros(N_CLASSES))
+        for present_class in labels_string.split("|"):
+            if present_class in CLASSES_TO_LABEL:
+                label[CLASSES_TO_LABEL[present_class]] = 1.0
 
-        print(label)
+        # Append to shard files HERE
+        if image_name in TRAIN_VAL_IMAGES:
+            train_val_features[train_val_i] = image[0].numpy() # remove first dimension of size 1
+            train_val_targets[train_val_i] = label.numpy()
+            train_val_i += 1
+        elif image_name in TEST_IMAGES:
+            test_features[test_i] = image[0].numpy()
+            test_targets[test_i] = label.numpy()
+            test_i += 1
+        else:
+            raise "Image from main csv file not in either train/val or test list"
 
-    # Save as tensor file (?)
+    # On version 1 this did not print. Looks like we found all images
+    if train_val_i != N_TRAIN_VAL:
+        print(f"WARNING: {train_val_i} train/validate images found, expected {N_TRAIN_VAL}")
+    if test_i != N_TEST:
+        print(f"WARNING: {test_i} test images found, expected {N_TEST}")
+
+    # Flush and rename
+    train_val_features.flush()
+    train_val_targets.flush()
+    test_features.flush()
+    test_targets.flush()
 
     # Update data version
-    # with open(Path.joinpath(PROCESSED_DATA_FOLDER, "version.txt"), "w") as file:
-    #     file.write(f"{VERSION}")
+    with open(Path.joinpath(PROCESSED_DATA_FOLDER, "version.txt"), "w") as file:
+        file.write(f"{VERSION}")
