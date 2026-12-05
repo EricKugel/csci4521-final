@@ -16,27 +16,11 @@ VERSION = 2
 
 RAW_DATA_FOLDER = Path("./raw_data")
 PROCESSED_DATA_FOLDER = Path("./processed_data")
-# Order taken from the paper
-CLASSES = ("No Finding", "Atelectasis", "Cardiomegaly", "Effusion", "Infiltration", "Mass", "Nodule", "Pneumonia", "Pneumothorax", "Consolidation", "Edema", "Emphysema", "Fibrosis", "Pleural_Thickening", "Hernia")
+CLASSES = ("No Finding", "Atelectasis", "Cardiomegaly", "Effusion", "Infiltration", "Mass", "Nodule", "Pneumonia", "Pneumothorax", "Consolidation", "Edema", "Emphysema", "Fibrosis", "Pleural_Thickening", "Hernia") # Order taken from the paper
 N_CLASSES = len(CLASSES)
 CLASSES_TO_LABEL = dict(zip(CLASSES, range(N_CLASSES)))
 
-with open(Path.joinpath(RAW_DATA_FOLDER, "train_val_list.txt"), "r") as file:
-    TRAIN_VAL_IMAGES = set(file.read().strip().split())
-with open(Path.joinpath(RAW_DATA_FOLDER, "test_list.txt"), "r") as file:
-    TEST_IMAGES = set(file.read().strip().split())
-N_TRAIN_VAL = len(TRAIN_VAL_IMAGES)
-N_TEST = len(TEST_IMAGES)
-
 RESIZED_IMAGE_SIZE = 256 # Assumes we always want square images
-
-grayscaler = v2.Grayscale()
-resizer = v2.Resize((RESIZED_IMAGE_SIZE, RESIZED_IMAGE_SIZE))
-half_precision = lambda x: x.to(torch.float16)
-scale_between_0_and_1 = lambda x: x / 255.0
-# NOTE: No grayscaler since decode_png is currently reading in gray mode
-# Processed from left to right
-preprocessing_layers = [resizer, half_precision, scale_between_0_and_1]
 
 """
 Downloads the raw data from Kaggle, if it is not already downloaded. Requires a
@@ -93,9 +77,23 @@ def preprocess_data():
     PROCESSED_DATA_FOLDER.mkdir()
 
     print("Processing data")
+
     df = pd.read_csv(Path.joinpath(RAW_DATA_FOLDER, "Data_Entry_2017.csv"))
     # There's an extra comma at the end of the header row, creating an 11th column of nans
     df = df.dropna(axis=1, how="all") 
+
+    with open(Path.joinpath(RAW_DATA_FOLDER, "train_val_list.txt"), "r") as file:
+        TRAIN_VAL_IMAGES = set(file.read().strip().split())
+    with open(Path.joinpath(RAW_DATA_FOLDER, "test_list.txt"), "r") as file:
+        TEST_IMAGES = set(file.read().strip().split())
+    N_TRAIN_VAL = len(TRAIN_VAL_IMAGES)
+    N_TEST = len(TEST_IMAGES)
+
+    # NOTE: No grayscaler since decode_png is currently reading in gray mode
+    process_image = v2.Compose([
+        v2.Resize((RESIZED_IMAGE_SIZE, RESIZED_IMAGE_SIZE)),
+        v2.ToDtype(torch.float16, scale=True)
+    ])
 
     # Create memmapped data files
     data_files = {}
@@ -118,28 +116,27 @@ def preprocess_data():
     train_val_i = 0
     test_i = 0
     
-    # Read in each patient
+    # Read in each image
     current_folder_number = 1 # NOTE: This is assuming images_002 has patient ids strictly greater than images_001, for example
     for image_name, labels_string, *auxiliary  in tqdm.tqdm(df.itertuples(index=False), total=N_TRAIN_VAL + N_TEST):
         # Find their image
         if not Path.is_file(Path.joinpath(RAW_DATA_FOLDER, f"images_{str(current_folder_number).zfill(3)}", "images", image_name)):
             for data_file in data_files.values(): # Unsure if this is necessary.
                 data_file.flush()
-            current_folder_number += 1
+            current_folder_number += 1 # Try the next folder!
         # NOTE: Specifying mode="GRAY" instead of "RGB" is a 2x speedup but I'm not entirely clear what it does. Maybe we should make sure it is okay to use
         image = decode_png(Path.joinpath(RAW_DATA_FOLDER, f"images_{str(current_folder_number).zfill(3)}", "images", image_name), mode="GRAY")
         
         # Process image
-        for layer in preprocessing_layers:
-            image = layer(image)
+        image = process_image(image)
 
         # One (actually many) hot-encode label
-        label = half_precision(torch.zeros(N_CLASSES))
+        label = torch.zeros(N_CLASSES, dtype=torch.float16)
         for present_class in labels_string.split("|"):
             if present_class in CLASSES_TO_LABEL:
                 label[CLASSES_TO_LABEL[present_class]] = 1.0
 
-        # Append to shard files HERE
+        # Append to data files
         if image_name in TRAIN_VAL_IMAGES:
             data_files["train_val_features"][train_val_i] = image[0].numpy() # remove first dimension of size 1
             data_files["train_val_targets"][train_val_i] = label.numpy()
