@@ -6,13 +6,15 @@ import kagglehub
 import pandas as pd
 import numpy as np
 import torch
+
+from torch.utils.data import Dataset, DataLoader, Subset
 from torchcodec.decoders import decode_png
 from torchvision.transforms import v2
 
 from helpers import show_image_from_tensor
 
 # Increment version number after modifying this code so the data gets reprocessed
-VERSION = 2
+VERSION = 3
 
 RAW_DATA_FOLDER = Path("./raw_data")
 PROCESSED_DATA_FOLDER = Path("./processed_data")
@@ -21,6 +23,8 @@ N_CLASSES = len(CLASSES)
 CLASSES_TO_LABEL = dict(zip(CLASSES, range(N_CLASSES)))
 
 RESIZED_IMAGE_SIZE = 256 # Assumes we always want square images
+BATCH_SIZE = 256
+TRAIN_VAL_SPLIT = 0.1
 
 """
 Downloads the raw data from Kaggle, if it is not already downloaded. Requires a
@@ -29,7 +33,10 @@ Kaggle API token (visit https://www.kaggle.com/settings/api).
 This is skipped if processed data is found, meaning we can upload the processed
 data directly to MSI and skip the raw data downloading and processing
 """
-def verify_raw_data_downloaded():
+def download_data():
+    if Path.is_dir(RAW_DATA_FOLDER):
+        return # Data is already downloaded
+
     if Path.is_dir(PROCESSED_DATA_FOLDER):
         if Path.exists(Path.joinpath(PROCESSED_DATA_FOLDER, "version.txt")):
             with open(Path.joinpath(PROCESSED_DATA_FOLDER, "version.txt"), "r") as file:
@@ -37,8 +44,6 @@ def verify_raw_data_downloaded():
                     print("Processed data found - skipping raw data download")
                     return
 
-    if Path.is_dir(RAW_DATA_FOLDER):
-        return # Data is already downloaded
     print("Raw data has not been downloaded yet. Enter your Kaggle api token to proceed (WARNING: this will download the entire 40gb dataset.)")
     kagglehub.login()
     kagglehub.dataset_download("nih-chest-xrays/data", output_dir=RAW_DATA_FOLDER)
@@ -111,10 +116,10 @@ def preprocess_data():
         n = N_TRAIN_VAL if dataset_split == "train_val" else N_TEST
         shape_types = {
             "features": (n, RESIZED_IMAGE_SIZE, RESIZED_IMAGE_SIZE),
-            "targets": (n, N_CLASSES),
+            "labels": (n, N_CLASSES),
             "auxiliary": (n, 9)
         }
-        for dataset_type in ["features", "targets", "auxiliary"]:
+        for dataset_type in ["features", "labels", "auxiliary"]:
             data_files[f"{dataset_split}_{dataset_type}"] = np.lib.format.open_memmap(
                 Path.joinpath(PROCESSED_DATA_FOLDER, f"{dataset_split}_{dataset_type}.npy"),
                 mode = "w+",
@@ -149,12 +154,12 @@ def preprocess_data():
         # Append to data files
         if image_name in TRAIN_VAL_IMAGES:
             data_files["train_val_features"][train_val_i] = image[0].numpy() # remove first dimension of size 1
-            data_files["train_val_targets"][train_val_i] = label.numpy()
+            data_files["train_val_labels"][train_val_i] = label.numpy()
             data_files["train_val_auxiliary"][train_val_i] = np.array(auxiliary)
             train_val_i += 1
         elif image_name in TEST_IMAGES:
             data_files["test_features"][test_i] = image[0].numpy()
-            data_files["test_targets"][test_i] = label.numpy()
+            data_files["test_labels"][test_i] = label.numpy()
             data_files["test_auxiliary"][test_i] = np.array(auxiliary)
             test_i += 1
         else:
@@ -173,3 +178,33 @@ def preprocess_data():
     # Update data version
     with open(Path.joinpath(PROCESSED_DATA_FOLDER, "version.txt"), "w") as file:
         file.write(f"{VERSION}")
+
+
+class CustomDataset(Dataset):
+    def __init__(self, features_file, labels_file):
+        self.features = torch.from_numpy(np.lib.format.open_memmap(features_file))
+        self.labels = torch.from_numpy(np.load(labels_file))
+        self.n = len(self.features)
+    def __len__(self):
+        return self.n
+    def __getitem__(self, idx):
+        return self.features[idx], self.labels[idx]
+
+def get_dataloaders():
+    train_val_dataset = CustomDataset("processed_data/train_val_features.npy", "processed_data/train_val_labels.npy")
+    test_dataset = CustomDataset("processed_data/test_features.npy", "processed_data/test_labels.npy")
+
+    # I think there should be minimal patient overlap from train to val since
+    # patients appear to be contiguous, however this wouldn't fly for the train/test split
+    val_start = int(len(train_val_dataset) * (1 - TRAIN_VAL_SPLIT))
+    train_dataset = Subset(train_val_dataset, range(val_start))
+    val_dataset = Subset(train_val_dataset, range(val_start, len(train_val_dataset)))
+
+    train_dataloader = DataLoader(train_dataset, batch_size = BATCH_SIZE, shuffle=True)
+    val_dataloader = DataLoader(val_dataset, batch_size = BATCH_SIZE)
+    test_dataloader = DataLoader(test_dataset, batch_size = BATCH_SIZE)
+
+    return train_dataloader, val_dataloader, test_dataloader
+
+download_data()
+preprocess_data()
