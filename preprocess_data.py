@@ -12,7 +12,7 @@ from torchvision.transforms import v2
 from helpers import show_image_from_tensor
 
 # Increment version number after modifying this code so the data gets reprocessed
-VERSION = 1
+VERSION = 2
 
 RAW_DATA_FOLDER = Path("./raw_data")
 PROCESSED_DATA_FOLDER = Path("./processed_data")
@@ -76,6 +76,8 @@ at position i if disease CLASSES[i] is present. This means there may be more tha
 I also decided that "No Finding" should have its own class instead of simply being an absence of other classes,
 so if a scan has no findings, its label is (1.0, 0.0, 0.0, ...).
 
+Auxiliary data is also stored with minimal processing. It probably won't end up being needed.
+
 Stores the results as memory mapped npy files. I think they should be fairly efficient to use once we create a Dataset and Dataloader.
 
 This takes about 15 minutes to complete on my computer, and with version 1 processing the result is ~15 gb.
@@ -92,36 +94,27 @@ def preprocess_data():
 
     print("Processing data")
     df = pd.read_csv(Path.joinpath(RAW_DATA_FOLDER, "Data_Entry_2017.csv"))
+    # There's an extra comma at the end of the header row, creating an 11th column of nans
+    df = df.dropna(axis=1, how="all") 
 
     # Create memmapped data files
-    train_val_features = np.lib.format.open_memmap(
-        Path.joinpath(PROCESSED_DATA_FOLDER, "train_val_features.npy"),
-        mode = "w+",
-        dtype = "float16",
-        shape = (N_TRAIN_VAL, RESIZED_IMAGE_SIZE, RESIZED_IMAGE_SIZE),
-    )
-
-    train_val_targets = np.lib.format.open_memmap(
-        Path.joinpath(PROCESSED_DATA_FOLDER, "train_val_targets.npy"),
-        mode = "w+",
-        dtype = "float16",
-        shape = (N_TRAIN_VAL, N_CLASSES)
-    )
-
-    test_features = np.lib.format.open_memmap(
-        Path.joinpath(PROCESSED_DATA_FOLDER, "test_features.npy"),
-        mode = "w+",
-        dtype = "float16",
-        shape = (N_TEST, RESIZED_IMAGE_SIZE, RESIZED_IMAGE_SIZE)
-    )
-
-    test_targets = np.lib.format.open_memmap(
-        Path.joinpath(PROCESSED_DATA_FOLDER, "test_targets.npy"),
-        mode = "w+",
-        dtype = "float16",
-        shape = (N_TEST, N_CLASSES)
-    )
-
+    data_files = {}
+    for dataset_split in ["train_val", "test"]:
+        n = N_TRAIN_VAL if dataset_split == "train_val" else N_TEST
+        shape_types = {
+            "features": (n, RESIZED_IMAGE_SIZE, RESIZED_IMAGE_SIZE),
+            "targets": (n, N_CLASSES),
+            "auxiliary": (n, 9)
+        }
+        for dataset_type in ["features", "targets", "auxiliary"]:
+            data_files[f"{dataset_split}_{dataset_type}"] = np.lib.format.open_memmap(
+                Path.joinpath(PROCESSED_DATA_FOLDER, f"{dataset_split}_{dataset_type}.npy"),
+                mode = "w+",
+                # Storing strings, floats, etc all together as 8 bytes each...
+                # Might be a pain later sorry
+                dtype = "U8" if dataset_type == "auxiliary" else "float16",
+                shape = shape_types[dataset_type]
+            )
     train_val_i = 0
     test_i = 0
     
@@ -130,10 +123,8 @@ def preprocess_data():
     for image_name, labels_string, *auxiliary  in tqdm.tqdm(df.itertuples(index=False), total=N_TRAIN_VAL + N_TEST):
         # Find their image
         if not Path.is_file(Path.joinpath(RAW_DATA_FOLDER, f"images_{str(current_folder_number).zfill(3)}", "images", image_name)):
-            train_val_features.flush() # Unsure if this actually does anything. May be unnecessary
-            train_val_targets.flush()
-            test_features.flush()
-            test_targets.flush()
+            for data_file in data_files.values(): # Unsure if this is necessary.
+                data_file.flush()
             current_folder_number += 1
         # NOTE: Specifying mode="GRAY" instead of "RGB" is a 2x speedup but I'm not entirely clear what it does. Maybe we should make sure it is okay to use
         image = decode_png(Path.joinpath(RAW_DATA_FOLDER, f"images_{str(current_folder_number).zfill(3)}", "images", image_name), mode="GRAY")
@@ -150,12 +141,14 @@ def preprocess_data():
 
         # Append to shard files HERE
         if image_name in TRAIN_VAL_IMAGES:
-            train_val_features[train_val_i] = image[0].numpy() # remove first dimension of size 1
-            train_val_targets[train_val_i] = label.numpy()
+            data_files["train_val_features"][train_val_i] = image[0].numpy() # remove first dimension of size 1
+            data_files["train_val_targets"][train_val_i] = label.numpy()
+            data_files["train_val_auxiliary"][train_val_i] = np.array(auxiliary)
             train_val_i += 1
         elif image_name in TEST_IMAGES:
-            test_features[test_i] = image[0].numpy()
-            test_targets[test_i] = label.numpy()
+            data_files["test_features"][test_i] = image[0].numpy()
+            data_files["test_targets"][test_i] = label.numpy()
+            data_files["test_auxiliary"][test_i] = np.array(auxiliary)
             test_i += 1
         else:
             raise "Image from main csv file not in either train/val or test list"
@@ -166,11 +159,9 @@ def preprocess_data():
     if test_i != N_TEST:
         print(f"WARNING: {test_i} test images found, expected {N_TEST}")
 
-    # Flush and rename
-    train_val_features.flush()
-    train_val_targets.flush()
-    test_features.flush()
-    test_targets.flush()
+    # Flush
+    for data_file in data_files.values():
+        data_file.flush()
 
     # Update data version
     with open(Path.joinpath(PROCESSED_DATA_FOLDER, "version.txt"), "w") as file:
