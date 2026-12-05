@@ -25,8 +25,18 @@ RESIZED_IMAGE_SIZE = 256 # Assumes we always want square images
 """
 Downloads the raw data from Kaggle, if it is not already downloaded. Requires a
 Kaggle API token (visit https://www.kaggle.com/settings/api).
+
+This is skipped if processed data is found, meaning we can upload the processed
+data directly to MSI and skip the raw data downloading and processing
 """
 def verify_raw_data_downloaded():
+    if Path.is_dir(PROCESSED_DATA_FOLDER):
+        if Path.exists(Path.joinpath(PROCESSED_DATA_FOLDER, "version.txt")):
+            with open(Path.joinpath(PROCESSED_DATA_FOLDER, "version.txt"), "r") as file:
+                if int(file.read()) == VERSION:
+                    print("Processed data found - skipping raw data download")
+                    return
+
     if Path.is_dir(RAW_DATA_FOLDER):
         return # Data is already downloaded
     print("Raw data has not been downloaded yet. Enter your Kaggle api token to proceed (WARNING: this will download the entire 40gb dataset.)")
@@ -92,7 +102,7 @@ def preprocess_data():
     # NOTE: No grayscaler since decode_png is currently reading in gray mode
     process_image = v2.Compose([
         v2.Resize((RESIZED_IMAGE_SIZE, RESIZED_IMAGE_SIZE)),
-        v2.ToDtype(torch.float16, scale=True)
+        v2.ToDtype(torch.float16, scale=True) # Scales between 0.0 and 1.0
     ])
 
     # Create memmapped data files
