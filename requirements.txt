@@ -1,1 +1,6 @@
 kagglehub
+pandas
+torch
+torchvision
+torchcodec
+matplotlib
