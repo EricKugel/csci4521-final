@@ -14,7 +14,7 @@ from torchvision.transforms import v2
 from helpers import show_image_from_tensor
 
 # Increment version number after modifying this code so the data gets reprocessed
-VERSION = 3
+VERSION = 4
 
 RAW_DATA_FOLDER = Path("./raw_data")
 PROCESSED_DATA_FOLDER = Path("./processed_data")
@@ -23,7 +23,7 @@ N_CLASSES = len(CLASSES)
 CLASSES_TO_LABEL = dict(zip(CLASSES, range(N_CLASSES)))
 
 RESIZED_IMAGE_SIZE = 256 # Assumes we always want square images
-BATCH_SIZE = 256
+BATCH_SIZE = 2048
 TRAIN_VAL_SPLIT = 0.1
 
 """
@@ -115,7 +115,7 @@ def preprocess_data():
     for dataset_split in ["train_val", "test"]:
         n = N_TRAIN_VAL if dataset_split == "train_val" else N_TEST
         shape_types = {
-            "features": (n, RESIZED_IMAGE_SIZE, RESIZED_IMAGE_SIZE),
+            "features": (n, 1, RESIZED_IMAGE_SIZE, RESIZED_IMAGE_SIZE),
             "labels": (n, N_CLASSES),
             "auxiliary": (n, 9)
         }
@@ -153,7 +153,7 @@ def preprocess_data():
 
         # Append to data files
         if image_name in TRAIN_VAL_IMAGES:
-            data_files["train_val_features"][train_val_i] = image[0].numpy() # remove first dimension of size 1
+            data_files["train_val_features"][train_val_i] = image.numpy()
             data_files["train_val_labels"][train_val_i] = label.numpy()
             data_files["train_val_auxiliary"][train_val_i] = np.array(auxiliary)
             train_val_i += 1
@@ -190,19 +190,20 @@ class CustomDataset(Dataset):
     def __getitem__(self, idx):
         return self.features[idx], self.labels[idx]
 
-def get_dataloaders():
+def get_dataloaders(batch_size = BATCH_SIZE):
     train_val_dataset = CustomDataset("processed_data/train_val_features.npy", "processed_data/train_val_labels.npy")
     test_dataset = CustomDataset("processed_data/test_features.npy", "processed_data/test_labels.npy")
 
     # I think there should be minimal patient overlap from train to val since
     # patients appear to be contiguous, however this wouldn't fly for the train/test split
     val_start = int(len(train_val_dataset) * (1 - TRAIN_VAL_SPLIT))
+    # Needs to be Subset, for whatever reason slice notation doesn't work
     train_dataset = Subset(train_val_dataset, range(val_start))
     val_dataset = Subset(train_val_dataset, range(val_start, len(train_val_dataset)))
 
-    train_dataloader = DataLoader(train_dataset, batch_size = BATCH_SIZE, shuffle=True)
-    val_dataloader = DataLoader(val_dataset, batch_size = BATCH_SIZE)
-    test_dataloader = DataLoader(test_dataset, batch_size = BATCH_SIZE)
+    train_dataloader = DataLoader(train_dataset, batch_size = batch_size, shuffle=True)
+    val_dataloader = DataLoader(val_dataset, batch_size = batch_size)
+    test_dataloader = DataLoader(test_dataset, batch_size = batch_size)
 
     return train_dataloader, val_dataloader, test_dataloader
 
