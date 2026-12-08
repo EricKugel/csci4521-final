@@ -170,7 +170,8 @@ def preprocess_data():
             data_files["test_auxiliary"][test_i] = np.array(auxiliary)
             test_i += 1
         else:
-            raise "Image from main csv file not in either train/val or test list"
+            print("ERROR: Image from main csv file not in either train/val or test list")
+            quit()
 
     # On version 1 this did not print. Looks like we found all images
     if train_val_i != N_TRAIN_VAL:
@@ -197,12 +198,12 @@ class CustomDataset(Dataset):
         return self.features[idx], self.labels[idx]
 
 def get_dataloaders(batch_size = BATCH_SIZE):  
+    filepath = Path("processed_data")
     if MSI_MODE:
-        print("MSI detected: Call MSI_load_data() instead")
-        quit()
+        filepath = Path("/tmp/data/processed_data")
     
-    train_val_dataset = CustomDataset("processed_data/train_val_features.npy", "processed_data/train_val_labels.npy")
-    test_dataset = CustomDataset("processed_data/test_features.npy", "processed_data/test_labels.npy")
+    train_val_dataset = CustomDataset(Path.joinpath(filepath, "train_val_features.npy"), Path.joinpath(filepath, "train_val_labels.npy"))
+    test_dataset = CustomDataset(Path.joinpath(filepath, "test_features.npy"), Path.joinpath(filepath, "test_labels.npy"))
 
     # I think there should be minimal patient overlap from train to val since
     # patients appear to be contiguous, however this wouldn't fly for the train/test split
@@ -217,15 +218,16 @@ def get_dataloaders(batch_size = BATCH_SIZE):
 
     return train_dataloader, val_dataloader, test_dataloader
 
-def MSI_load_data():
-    train_val_X = torch.from_numpy(np.lib.format.open_memmap(Path.joinpath(MSI_DATA_FOLDER, "train_val_features.npy"))).to("cuda")
-    train_val_y = torch.from_numpy(np.lib.format.open_memmap(Path.joinpath(MSI_DATA_FOLDER, "train_val_labels.npy"))).to("cuda")
-    test_X = torch.from_numpy(np.lib.format.open_memmap(Path.joinpath(MSI_DATA_FOLDER, "test_features.npy"))).to("cuda")
-    test_y = torch.from_numpy(np.lib.format.open_memmap(Path.joinpath(MSI_DATA_FOLDER, "test_labels.npy"))).to("cuda")
-    val_start = int(train_val_X.shape[0] * (1 - TRAIN_VAL_SPLIT))
-    # mimics dataloaders, but the whole things live on the gpu. This is still broken though because for some reason
-    # torch tries to allocate 78gb and the A40s only have 48gb and crash
-    return ((train_val_X[:val_start], train_val_y[:val_start]),), ((train_val_X[:val_start], train_val_y[:val_start]),), ((test_X, test_y),)
+def MSI_load_data(batch_size = BATCH_SIZE):
+    # # Even with 48gb of RAM, an A40 can't train a CNN on all 14gb at once since for example a layer with four kernels
+    # # quadruples the amount of VRAM used. Still need batchloaders :(
+    # train_val_X = torch.from_numpy(np.lib.format.open_memmap(Path.joinpath(MSI_DATA_FOLDER, "train_val_features.npy"))).to("cuda")
+    # train_val_y = torch.from_numpy(np.lib.format.open_memmap(Path.joinpath(MSI_DATA_FOLDER, "train_val_labels.npy"))).to("cuda")
+    # test_X = torch.from_numpy(np.lib.format.open_memmap(Path.joinpath(MSI_DATA_FOLDER, "test_features.npy"))).to("cuda")
+    # test_y = torch.from_numpy(np.lib.format.open_memmap(Path.joinpath(MSI_DATA_FOLDER, "test_labels.npy"))).to("cuda")
+    # val_start = int(train_val_X.shape[0] * (1 - TRAIN_VAL_SPLIT))
+    # return ((train_val_X[:val_start], train_val_y[:val_start]),), ((train_val_X[:val_start], train_val_y[:val_start]),), ((test_X, test_y),)
+    pass
     
 download_data()
 preprocess_data()
