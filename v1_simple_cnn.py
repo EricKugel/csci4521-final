@@ -25,7 +25,7 @@ Train Set: Accuracy: 44474/77871 (57.1%)
 
 Val Set: Accuracy: 3837/8653 (44.3%)
 """
-class SimpleCNN(nn.Module):
+class CNN(nn.Module):
     def __init__(self, img_w, img_h, num_kernels, num_classes): #lets assume 28x28 image, hidden_channels = 4
         super().__init__()
         self.conv1 = nn.Conv2d(1, num_kernels, kernel_size=3, dtype=torch.float16, device="cuda")       #28x28 -> 26x26 x 4
