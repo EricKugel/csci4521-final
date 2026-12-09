@@ -87,3 +87,22 @@ def computeLabelAccuracy(networkModel, data_loader, label_text=""):
   print('\n{}: Accuracy: {}/{} ({:.1f}%)'.format(
     label_text, correct, total,
     100. * correct / total))
+
+# Per class accuracy is a terrible metric... correlates exactly inversely with the amount
+# of representation each class has in the dataset
+def computePerClassAccuracy(network_model, data_loader, classes, label_text=""):
+    correct = torch.zeros(len(classes)).to("cuda")
+    n = torch.zeros(len(classes)).to("cuda")
+    total = 0
+    with torch.no_grad():
+        for data, target in data_loader:
+            data, target = data.to("cuda"), target.to("cuda")
+            output = network_model(data)
+            pred = output.data > 0
+            correct += pred.eq(target).sum(dim = 0)
+            total += pred.shape[0]
+            n += target.sum(dim = 0)
+        print(f"{label_text} (n={total}) accuracy per class:")
+        class_info = sorted(list(map(tuple, zip(n, correct, classes))), reverse=True)
+        for class_n, class_correct, specific_class in class_info:
+            print(f"{specific_class.ljust(20, " ")}: {100.0 * class_correct / total:.1f}% (n={int(class_n)})")
