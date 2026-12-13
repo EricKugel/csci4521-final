@@ -17,7 +17,12 @@ Set up (MSI):
      - Select CUDA 13.3.1
      - Add to the custom python environment box: `module load conda` and `source activate py312`
 
-On the first run of main.py, the preprocess_data script should download the "NIH Chest X-rays" dataset from Kaggle (I found it easier just to upload the processed data to MSI though). This requires a kaggle API token, which the script will prompt you for. Go to [https://www.kaggle.com/settings/api](https://www.kaggle.com/settings/api) to set up your api token. If for any reason the data needs to be redownloaded, delete the raw_data folder.
+On the first run of main.py, the preprocess_data script should download the "NIH Chest X-rays" dataset from Kaggle (I found it easier just to upload the processed data to MSI though). ~~This requires a kaggle API token, which the script will prompt you for. Go to [https://www.kaggle.com/settings/api](https://www.kaggle.com/settings/api) to set up your api token~~. It turns out the dataset must be public, and an api token is not necessary, but it may still prompt you for a kaggle api key. If for any reason the data needs to be redownloaded, delete the raw_data folder. 
 
 Other Notes:
- - File upload limit to MSI is 10gb so we can't directly upload train_val_features.npy to MSI either; I used scp
+ - Using the full image sizes with half precision floats results in 235gb of processed data. This doesn't fit in the MSI home folder or a default session scratch (although you can request a session with more scratch). Therefore I'm keeping the data in the shared class directory with a 3tb limit. I hope nobody minds.
+ - I gave up on processing the data on my machine and uploading it to MSI after we switched to full image sizes.
+ - I gave up on making the code easily portable between my computer and MSI; don't expect it to run on anything other than MSI. This may be an issue since the project submission seems to expect exactly one notebook which runs in Google Colab.
+ - Remember that to accomodate the poster printing schedule, we must submit the poster by 12/16 at 5:00pm.
+ - I have the weights for all the models trained stored in my MSI home directory, let me know if you need them. Also keep in mind that to use the stored weights, the class we send them to must be EXACTLY the same as it was when the model was trained. In an emergency we can probably just look at Github though.
+ - File upload limit to MSI is 10gb so we can't directly upload processed files to MSI either; I used scp

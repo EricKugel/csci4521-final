@@ -1,6 +1,7 @@
 # Specific to this project:
 raw_data/
 processed_data/
+saved_models/
 
 # Everything else was from a github template
 

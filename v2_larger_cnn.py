@@ -2,29 +2,64 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+# NOTE: After seeing the file sizes of the saved models, it appears
+# this is actually 0.25x the size of v1_simple_cnn. This must be because
+# the linear layer is much smaller (?)
+
 """
-Results on my MSI in ~5 minutes with...
+Results on my MSI in ~2 hours with...
 num_epochs = 10
 print_interval = 1
-learning_rate = 0.01
-batch_size = 1024
+learning_rate = 0.015
+batch_size = 128
 num_kernels = 32
+image_w, image_h = 1024, 1024
+n_classes = 15
 
-Processed data found - skipping raw data download
-Epoch [1/10], Train Loss: 0.2025, Test Loss: 0.2279
-Epoch [2/10], Train Loss: 0.1941, Test Loss: 0.2291
-Epoch [3/10], Train Loss: 0.1918, Test Loss: 0.2337
-Epoch [4/10], Train Loss: 0.1911, Test Loss: 0.2242
-Epoch [5/10], Train Loss: 0.1904, Test Loss: 0.2208
-Epoch [6/10], Train Loss: 0.1889, Test Loss: 0.2296
-Epoch [7/10], Train Loss: 0.1885, Test Loss: 0.2230
-Epoch [8/10], Train Loss: 0.1883, Test Loss: 0.2266
-Epoch [9/10], Train Loss: 0.1877, Test Loss: 0.2264
-Epoch [10/10], Train Loss: 0.1880, Test Loss: 0.2212
+100%|██████████| 609/609 [10:42<00:00,  1.06s/it]
 
-Train Set: Accuracy: 40070/77871 (51.5%)
+Epoch [1/10], Train Loss: 0.2065, Test Loss: 0.2262
 
-Val Set: Accuracy: 3280/8653 (37.9%)
+100%|██████████| 609/609 [10:52<00:00,  1.07s/it]
+
+Epoch [2/10], Train Loss: 0.1888, Test Loss: 0.2208
+
+100%|██████████| 609/609 [10:55<00:00,  1.08s/it]
+
+Epoch [3/10], Train Loss: 0.1926, Test Loss: 0.2196
+
+100%|██████████| 609/609 [10:58<00:00,  1.08s/it]
+
+Epoch [4/10], Train Loss: 0.1863, Test Loss: 0.2157
+
+100%|██████████| 609/609 [11:03<00:00,  1.09s/it]
+
+Epoch [5/10], Train Loss: 0.1850, Test Loss: 0.2188
+
+100%|██████████| 609/609 [11:04<00:00,  1.09s/it]
+
+Epoch [6/10], Train Loss: 0.1850, Test Loss: 0.2167
+
+100%|██████████| 609/609 [11:04<00:00,  1.09s/it]
+
+Epoch [7/10], Train Loss: 0.1841, Test Loss: 0.2182
+
+100%|██████████| 609/609 [11:05<00:00,  1.09s/it]
+
+Epoch [8/10], Train Loss: 0.1839, Test Loss: 0.2227
+
+100%|██████████| 609/609 [11:00<00:00,  1.08s/it]
+
+Epoch [9/10], Train Loss: 0.1842, Test Loss: 0.4192
+
+100%|██████████| 609/609 [11:01<00:00,  1.09s/it]
+
+Epoch [10/10], Train Loss: 0.1854, Test Loss: 0.2180
+
+Train Set: Accuracy: 34545/77871 (44.4%)
+
+Val Set: Accuracy: 2615/8653 (30.2%)
+
 
 """
 class CNN(nn.Module):

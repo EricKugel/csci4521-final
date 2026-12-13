@@ -1,5 +1,6 @@
 import matplotlib.pyplot as plt
 import torch
+import tqdm
 
 assert torch.cuda.is_available()
 
@@ -13,11 +14,11 @@ def show_image_from_tensor(tensor: torch.Tensor):
 # Everything below adapted from class 5.3 notebook
 
 # Assumes network is on the GPU
-def train(network,  data_generator, loss_function, optimizer):
+def train(network,  data_generator, loss_function, optimizer, model_name):
   network.train() # updates any network layers that behave differently in training and execution
   avg_loss = 0
   num_batches = 0
-  for features, labels in data_generator:
+  for features, labels in tqdm.tqdm(data_generator):
     # GPU acceleration!
     features, labels = features.to("cuda"), labels.to("cuda")
     optimizer.zero_grad()                            # Gradients need to be reset each batch
@@ -59,15 +60,19 @@ def graphLoss(epoch_counter, train_loss_hist, test_loss_hist, loss_name="Loss", 
   plt.ylabel(loss_name)
   plt.savefig("loss_curve.png")
 
-def trainAndGraph(network, training_generator, testing_generator, loss_function, optimizer, num_epochs, learning_rate, logging_interval=1):
+def trainAndGraph(network, training_generator, testing_generator, loss_function, optimizer, num_epochs, learning_rate, network_name, logging_interval=1):
   #Arrays to store training history
   test_loss_history = []
   epoch_counter = []
   train_loss_history = []
   network.to("cuda")
+  best_loss = float("inf")
   for epoch in range(num_epochs):
-    avg_loss = train(network, training_generator, loss_function, optimizer)
+    avg_loss = train(network, training_generator, loss_function, optimizer, network_name)
     test_loss = test(network, testing_generator, loss_function)
+    if test_loss < best_loss:
+        best_loss = test_loss
+        torch.save(network.state_dict(), f"saved_models/{network_name}.pt")
     logResults(epoch, num_epochs, avg_loss, train_loss_history, test_loss, test_loss_history, epoch_counter, logging_interval)
 
   graphLoss(epoch_counter, train_loss_history, test_loss_history)
