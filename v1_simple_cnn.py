@@ -59,15 +59,15 @@ Val Set: Accuracy: 3971/8653 (45.9%)
 
 """
 class CNN(nn.Module):
-    def __init__(self, img_w, img_h, num_kernels, num_classes): #lets assume 28x28 image, hidden_channels = 4
+    def __init__(self, img_w, img_h, num_kernels, num_classes):
         super().__init__()
-        self.conv1 = nn.Conv2d(1, num_kernels, kernel_size=3, dtype=torch.float16, device="cuda")       #28x28 -> 26x26 x 4
-        self.flattened_dim = ((img_w-2)*(img_h-2)) * num_kernels    #26x26x4-> 2704
-        self.linear1 = nn.Linear(self.flattened_dim, num_classes, dtype=torch.float16, device="cuda")   #2704 -> 10
+        self.conv1 = nn.Conv2d(1, num_kernels, kernel_size=3, dtype=torch.float16, device="cuda")       
+        self.flattened_dim = ((img_w-2)*(img_h-2)) * num_kernels
+        self.linear1 = nn.Linear(self.flattened_dim, num_classes, dtype=torch.float16, device="cuda")
 
-    def forward(self, x):       # Forward pass which defines how the layers relate the input x to the output out
+    def forward(self, x):       
         x = self.conv1(x)
-        x = F.relu(x) # Very important!
+        x = F.relu(x) 
         x = x.view(-1, self.flattened_dim)
         x = self.linear1(x)
         return x

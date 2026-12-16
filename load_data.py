@@ -25,7 +25,7 @@ N_CLASSES = len(CLASSES)
 CLASSES_TO_LABEL = dict(zip(CLASSES, range(N_CLASSES)))
 
 RESIZED_IMAGE_SIZE = 1024 # Assumes we always want square images
-BATCH_SIZE = 2048
+BATCH_SIZE = 128
 TRAIN_VAL_SPLIT = 0.1
 
 """

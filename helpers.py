@@ -81,7 +81,7 @@ def computeLabelAccuracy(networkModel, data_loader, label_text=""):
   correct = 0
   total = 0
   with torch.no_grad():
-    for data, target in data_loader:
+    for data, target in tqdm.tqdm(data_loader):
       data, target = data.to("cuda"), target.to("cuda")
       output = networkModel(data)
       pred = output.data > 0
