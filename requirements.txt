@@ -6,3 +6,5 @@ torchcodec
 matplotlib
 numpy
 tqdm
+scikit-learn
+seaborn
