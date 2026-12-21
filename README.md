@@ -17,7 +17,7 @@ Set up (MSI):
      - Select CUDA 13.3.1
      - Add to the custom python environment box: `module load conda` and `source activate py312`
 
-On the first run of main.py, the preprocess_data script should download the "NIH Chest X-rays" dataset from Kaggle (I found it easier just to upload the processed data to MSI though). ~~This requires a kaggle API token, which the script will prompt you for. Go to [https://www.kaggle.com/settings/api](https://www.kaggle.com/settings/api) to set up your api token~~. It turns out the dataset must be public, and an api token is not necessary, but it may still prompt you for a kaggle api key. If for any reason the data needs to be redownloaded, delete the raw_data folder. 
+On the first run of main.py, the preprocess_data script should download the "NIH Chest X-rays" dataset from Kaggle (I found it easier just to upload the processed data to MSI though). ~~This requires a kaggle API token, which the script will prompt you for. Go to [https://www.kaggle.com/settings/api](https://www.kaggle.com/settings/api) to set up your api token~~. It turns out the dataset must be public, and an api token is not always necessary, but it may still prompt you for a kaggle api key. If for any reason the data needs to be redownloaded, delete the raw_data folder. 
 
 Other Notes:
  - Using the full image sizes with half precision floats results in 235gb of processed data. This doesn't fit in the MSI home folder or a default session scratch (although you can request a session with more scratch). Therefore I'm keeping the data in the shared class directory with a 3tb limit. I hope nobody minds.
